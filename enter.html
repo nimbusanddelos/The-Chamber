@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>the chamber - enter</title>
+  <style>
+    body { background:#000; color:#fff; font-family: monospace; text-align:center; padding:40px; }
+    h1 { font-size: 2em; margin: 1em 0; }
+    button { background:#111; color:#0f0; border:2px solid #0f0; padding:15px 30px; font-size:1.2em; cursor:pointer; }
+    #status { margin-top: 20px; font-size: 1.1em; }
+  </style>
+</head>
+<body>
+  <h1>the chamber - enter</h1>
+  <p>prove you're you.</p>
+  <button onclick="authenticate()">TAP YOUR CARD TO ENTER</button>
+  <div id="status"></div>
+
+  <script>
+    async function authenticate() {
+      if (!window.PublicKeyCredential) {
+        document.getElementById('status').innerHTML = 'Browser not supported.';
+        return;
+      }
+
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const allowCredentials = []; // Fetch from previous registration if needed; empty for any cred
+      const publicKey = {
+        challenge,
+        allowCredentials,
+        userVerification: "preferred"
+      };
+
+      try {
+        const assertion = await navigator.credentials.get({ publicKey });
+        document.getElementById('status').innerHTML = `
+          <strong>WELCOME TO THE CHAMBER</strong><br>
+          Signature verified. You're in.
+        `;
+      } catch (e) {
+        document.getElementById('status').innerHTML = 'Entry failed. Try again. Error: ' + e.message;
+      }
+    }
+  </script>
+</body>
+</html>

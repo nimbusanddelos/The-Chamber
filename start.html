@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>the chamber - start</title>
+  <style>
+    body { background:#000; color:#fff; font-family: monospace; text-align:center; padding:40px; }
+    h1 { font-size: 2em; margin: 1em 0; }
+    button { background:#111; color:#0f0; border:2px solid #0f0; padding:15px 30px; font-size:1.2em; cursor:pointer; }
+    #status { margin-top: 20px; font-size: 1.1em; }
+  </style>
+  <script src="https://unpkg.com/arweave@1.14.4/bundles/web.bundle.min.js"></script>
+</head>
+<body>
+  <h1>the chamber</h1>
+  <p>your logins shouldn't be bait.</p>
+  <button onclick="activate()">TAP YOUR CARD NOW</button>
+  <div id="status"></div>
+
+  <script>
+    const arweave = Arweave.init({ host: 'arweave.net', port: 443, protocol: 'https' });
+
+    async function activate() {
+      if (!window.PublicKeyCredential) {
+        document.getElementById('status').innerHTML = 'Browser not supported.';
+        return;
+      }
+
+      try {
+        if (!window.arweaveWallet) {
+          document.getElementById('status').innerHTML = 'Install ArConnect wallet.';
+          return;
+        }
+        await window.arweaveWallet.connect(['SIGN_TRANSACTION']);
+
+        const challenge = crypto.getRandomValues(new Uint8Array(32));
+        const publicKey = {
+          challenge,
+          rp: { name: "the chamber" },
+          user: {
+            id: crypto.getRandomValues(new Uint8Array(16)),
+            name: "user",
+            displayName: "chamber user"
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: { userVerification: "preferred" },
+          attestation: "none"
+        };
+
+        const cred = await navigator.credentials.create({ publicKey });
+        const response = {
+          id: cred.id,
+          rawId: Array.from(new Uint8Array(cred.rawId)),
+          type: cred.type,
+          response: {
+            attestationObject: Array.from(new Uint8Array(cred.response.attestationObject)),
+            clientDataJSON: Array.from(new Uint8Array(cred.response.clientDataJSON))
+          }
+        };
+
+        // Upload to Arweave
+        const data = new TextEncoder().encode(JSON.stringify(response));
+        const transaction = await arweave.createTransaction({ data });
+        transaction.addTag('App', 'the-chamber');
+        transaction.addTag('Type', 'fido2-key');
+        transaction.addTag('Version', '1.0');
+
+        await window.arweaveWallet.signTransaction(transaction);
+        let uploader = await arweave.transactions.getUploader(transaction);
+        while (!uploader.isComplete) {
+          await uploader.uploadChunk();
+        }
+
+        document.getElementById('status').innerHTML = `
+          <strong>KEY LOCKED IN THE CHAMBER</strong><br>
+          Permaweb TX: <a href="https://arweave.net/$$ {transaction.id}" target="_blank"> $${transaction.id.slice(0,12)}...</a>
+        `;
+      } catch (e) {
+        console.log('Full error:', e); // Log to console for debug
+        document.getElementById('status').innerHTML = 'Tap failed. Error: ' + e.message;
+      }
+    }
+  </script>
+</body>
+</html>

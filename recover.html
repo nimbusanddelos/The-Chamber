@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>the chamber - recover</title>
+  <style>
+    body { background:#000; color:#fff; font-family: monospace; text-align:center; padding:40px; }
+    h1 { font-size: 2em; margin: 1em 0; }
+    input { background:#111; color:#fff; border:2px solid #0f0; padding:10px; font-size:1.2em; width:80%; }
+    button { background:#111; color:#0f0; border:2px solid #0f0; padding:15px 30px; font-size:1.2em; cursor:pointer; }
+    #status { margin-top: 20px; font-size: 1.1em; }
+  </style>
+  <script src="https://unpkg.com/arweave@1.14.4/bundles/web.bundle.min.js"></script>
+</head>
+<body>
+  <h1>the chamber - recover</h1>
+  <p>lost your card? enter your tx id.</p>
+  <input id="txId" placeholder="arweave tx id (e.g., abc123)" />
+  <button onclick="recover()">RECOVER & TAP NEW CARD</button>
+  <div id="status"></div>
+
+  <script>
+    const arweave = Arweave.init({ host: 'arweave.net', port: 443, protocol: 'https' });
+
+    async function recover() {
+      const txId = document.getElementById('txId').value;
+      if (!txId) {
+        document.getElementById('status').innerHTML = 'Enter TX ID.';
+        return;
+      }
+
+      try {
+        const tx = await arweave.transactions.get(txId);
+        const data = new TextDecoder().decode(tx.get('data'));
+        const oldPublicKey = JSON.parse(data).publicKey; // Fetch old public key
+
+        // Re-register with new card
+        const challenge = crypto.getRandomValues(new Uint8Array(32));
+        const publicKey = {
+          challenge,
+          rp: { name: "the chamber" },
+          user: {
+            id: crypto.getRandomValues(new Uint8Array(16)),
+            name: "user",
+            displayName: "chamber user"
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: { userVerification: "preferred" },
+          attestation: "none"
+        };
+
+        const cred = await navigator.credentials.create({ publicKey });
+        // Upload new cred with old reference
+        const response = { newId: cred.id, oldTx: txId };
+        const transaction = await arweave.createTransaction({ data: new TextEncoder().encode(JSON.stringify(response)) });
+        transaction.addTag('App', 'the-chamber');
+        transaction.addTag('Type', 'fido2-recovery');
+        await arweave.transactions.sign(transaction, 'use_wallet');
+        const uploader = await arweave.transactions.getUploader(transaction);
+        while (!uploader.isComplete) {
+          await uploader.uploadChunk();
+        }
+
+        document.getElementById('status').innerHTML = `
+          <strong>RECOVERED</strong><br>
+          New TX: <a href="https://arweave.net/$$ {transaction.id}" target="_blank"> $${transaction.id.slice(0,12)}...</a>
+        `;
+      } catch (e) {
+        document.getElementById('status').innerHTML = 'Recovery failed. Error: ' + e.message;
+      }
+    }
+  </script>
+</body>
+</html>
